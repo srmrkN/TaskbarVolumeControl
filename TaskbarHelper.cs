@@ -94,22 +94,30 @@ namespace TaskbarVolumeControl
         {
             UpdateWindowCache();
 
-            Console.WriteLine($"  [DEBUG] Window cache: {_windowCache.Count} entries");
+            if (_settings.ShowDebugOutput)
+            {
+                Console.WriteLine($"  [DEBUG] Window cache: {_windowCache.Count} entries");
+            }
 
             // Get list of processes with active audio
             var audioProcessIds = GetActiveAudioProcessIds();
-            Console.WriteLine($"  [DEBUG] Active audio PIDs: {string.Join(", ", audioProcessIds)}");
+            
+            if (_settings.ShowDebugOutput)
+            {
+                Console.WriteLine($"  [DEBUG] Active audio PIDs: {string.Join(", ", audioProcessIds)}");
+            }
 
             if (audioProcessIds.Count == 0)
             {
-                Console.WriteLine("  [DEBUG] No audio sessions found");
+                if (_settings.ShowDebugOutput)
+                    Console.WriteLine("  [DEBUG] No audio sessions found");
                 return 0;
             }
 
             // Build a map of process names to PIDs for both cache and audio
             var cacheProcessNames = _windowCache.Values
                 .GroupBy(w => w.ProcessName.ToLower())
-                .ToDictionary(g => g.Key, g => g.Select(w => w.ProcessId).ToList());
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             var audioProcessNames = new Dictionary<string, List<int>>();
             foreach (var pid in audioProcessIds)
@@ -125,16 +133,24 @@ namespace TaskbarVolumeControl
                 catch { }
             }
 
-            Console.WriteLine($"  [DEBUG] Cache process names: {string.Join(", ", cacheProcessNames.Keys)}");
-            Console.WriteLine($"  [DEBUG] Audio process names: {string.Join(", ", audioProcessNames.Keys)}");
+            if (_settings.ShowDebugOutput)
+            {
+                Console.WriteLine($"  [DEBUG] Cache process names: {string.Join(", ", cacheProcessNames.Keys)}");
+                Console.WriteLine($"  [DEBUG] Audio process names: {string.Join(", ", audioProcessNames.Keys)}");
+            }
 
             // Find matching process names between cache and audio
             var matchingNames = cacheProcessNames.Keys.Intersect(audioProcessNames.Keys).ToList();
-            Console.WriteLine($"  [DEBUG] Matching names: {string.Join(", ", matchingNames)}");
+            
+            if (_settings.ShowDebugOutput)
+            {
+                Console.WriteLine($"  [DEBUG] Matching names: {string.Join(", ", matchingNames)}");
+            }
 
             if (matchingNames.Count == 0)
             {
-                Console.WriteLine("  [DEBUG] No matching process names");
+                if (_settings.ShowDebugOutput)
+                    Console.WriteLine("  [DEBUG] No matching process names");
                 return 0;
             }
 
@@ -143,41 +159,40 @@ namespace TaskbarVolumeControl
             {
                 var name = matchingNames[0];
                 var audioPid = audioProcessNames[name][0];
-                Console.WriteLine($"  [DEBUG] Only one match: {name} -> audio PID {audioPid}");
+                if (_settings.ShowDebugOutput)
+                    Console.WriteLine($"  [DEBUG] Only one match: {name} -> audio PID {audioPid}");
                 return audioPid;
             }
 
-            // Multiple matches - try to map by position
-            // Get windows for matching processes
-            var matchingWindows = _windowCache
-                .Where(w => matchingNames.Contains(w.Value.ProcessName.ToLower()))
-                .ToList();
-
-            Console.WriteLine($"  [DEBUG] Matching windows: {matchingWindows.Count}");
-
-            var windowHandles = matchingWindows.Select(w => w.Key).ToList();
-            int mappedWindowPid = _mapper.GetProcessIdAtTaskbarPosition(cursorPos, windowHandles);
-
-            if (mappedWindowPid > 0)
+            // Multiple matches - use Z-order (most recently active window)
+            // Get foreground window first
+            IntPtr foregroundWindow = GetForegroundWindow();
+            if (foregroundWindow != IntPtr.Zero)
             {
-                // Find the process name for this window PID
-                var windowInfo = matchingWindows.FirstOrDefault(w => w.Value.ProcessId == mappedWindowPid).Value;
-                if (windowInfo != null)
+                var foregroundInfo = _windowCache.Values.FirstOrDefault(w => 
+                    _windowCache.Any(kvp => kvp.Key == foregroundWindow && kvp.Value.ProcessId == w.ProcessId));
+                
+                if (foregroundInfo != null && matchingNames.Contains(foregroundInfo.ProcessName.ToLower()))
                 {
-                    var processName = windowInfo.ProcessName.ToLower();
-                    if (audioProcessNames.ContainsKey(processName))
-                    {
-                        var audioPid = audioProcessNames[processName][0];
-                        Console.WriteLine($"  [DEBUG] Mapped {processName} window PID {mappedWindowPid} -> audio PID {audioPid}");
-                        return audioPid;
-                    }
+                    var processName = foregroundInfo.ProcessName.ToLower();
+                    var audioPid = audioProcessNames[processName][0];
+                    if (_settings.ShowDebugOutput)
+                        Console.WriteLine($"  [DEBUG] Using foreground: {processName} -> audio PID {audioPid}");
+                    return audioPid;
                 }
             }
 
-            // Fallback: use first matching audio PID
-            var fallbackName = matchingNames[0];
+            // Fallback: cycle through matching apps based on cursor position hash
+            // This gives consistent but different results for different positions
+            int positionHash = (cursorPos.X / 50 + cursorPos.Y / 50) % matchingNames.Count;
+            var fallbackName = matchingNames[positionHash];
             var fallbackPid = audioProcessNames[fallbackName][0];
-            Console.WriteLine($"  [DEBUG] Fallback: {fallbackName} -> audio PID {fallbackPid}");
+            
+            if (_settings.ShowDebugOutput)
+            {
+                Console.WriteLine($"  [DEBUG] Position-based selection: {fallbackName} -> audio PID {fallbackPid}");
+            }
+            
             return fallbackPid;
         }
 
