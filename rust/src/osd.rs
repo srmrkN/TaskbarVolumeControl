@@ -279,10 +279,11 @@ unsafe extern "system" fn osd_wnd_proc(
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
-    let state = &mut *ptr;
 
     match msg {
+        windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND => LRESULT(1),
         WM_TIMER => {
+            let state = &mut *ptr;
             if wparam.0 == TIMER_HIDE_ID {
                 let _ = KillTimer(hwnd, TIMER_HIDE_ID);
                 state.target_alpha = 0;
@@ -321,7 +322,7 @@ unsafe extern "system" fn osd_wnd_proc(
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            paint_osd(hdc, state);
+            paint_osd(hdc, &*ptr);
             let _ = EndPaint(hwnd, &ps);
             LRESULT(0)
         }
@@ -389,46 +390,52 @@ unsafe fn paint_osd(hdc: windows::Win32::Graphics::Gdi::HDC, state: &OsdState) {
             rgb(220, 220, 225)
         },
     );
-    DrawTextW(
-        mem_dc,
-        &mut pct_wide,
-        &mut pct_rect,
-        DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX,
-    );
+    if !pct_wide.is_empty() {
+        DrawTextW(
+            mem_dc,
+            &mut pct_wide,
+            &mut pct_rect,
+            DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX,
+        );
+    }
 
     // App display name
     let mut title_wide: Vec<u16> = state.display_name.encode_utf16().collect();
-    let mut title_rect = RECT {
-        left: text_x,
-        top: if state.subtitle.is_some() { 14 } else { 22 },
-        right: OSD_WIDTH - 82,
-        bottom: 44,
-    };
-    SetTextColor(mem_dc, rgb(255, 255, 255));
-    DrawTextW(
-        mem_dc,
-        &mut title_wide,
-        &mut title_rect,
-        DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-    );
+    if !title_wide.is_empty() {
+        let mut title_rect = RECT {
+            left: text_x,
+            top: if state.subtitle.is_some() { 14 } else { 22 },
+            right: OSD_WIDTH - 82,
+            bottom: 44,
+        };
+        SetTextColor(mem_dc, rgb(255, 255, 255));
+        DrawTextW(
+            mem_dc,
+            &mut title_wide,
+            &mut title_rect,
+            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+    }
 
     // Optional secondary device subtitle
     if let Some(ref sub) = state.subtitle {
-        SelectObject(mem_dc, state.font_sub);
-        SetTextColor(mem_dc, rgb(165, 165, 172));
         let mut sub_wide: Vec<u16> = sub.encode_utf16().collect();
-        let mut sub_rect = RECT {
-            left: text_x,
-            top: 36,
-            right: OSD_WIDTH - 82,
-            bottom: 54,
-        };
-        DrawTextW(
-            mem_dc,
-            &mut sub_wide,
-            &mut sub_rect,
-            DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        );
+        if !sub_wide.is_empty() {
+            SelectObject(mem_dc, state.font_sub);
+            SetTextColor(mem_dc, rgb(165, 165, 172));
+            let mut sub_rect = RECT {
+                left: text_x,
+                top: 36,
+                right: OSD_WIDTH - 82,
+                bottom: 54,
+            };
+            DrawTextW(
+                mem_dc,
+                &mut sub_wide,
+                &mut sub_rect,
+                DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            );
+        }
     }
 
     SelectObject(mem_dc, old_font);
