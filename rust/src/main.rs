@@ -145,13 +145,17 @@ fn main() {
 
         let _mouse_hook = MouseHook::install(Arc::clone(&coordinator));
 
+        let tray_icon = LoadIconW(hinst, PCWSTR(1 as *const u16))
+            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+            .unwrap_or_default();
+
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: hwnd,
             uID: 1,
             uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
             uCallbackMessage: WM_TRAY_ICON,
-            hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+            hIcon: tray_icon,
             ..Default::default()
         };
         let tip = "Taskbar Volume Control (Native Rust)";

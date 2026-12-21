@@ -139,6 +139,7 @@ namespace TaskbarVolumeControl
     internal sealed class VolumeControlContext : ApplicationContext
     {
         private readonly NotifyIcon _trayIcon;
+        private readonly Icon? _appIcon;
         private readonly VolumeOSD _volumeOSD;
         private readonly Settings _settings;
         private readonly TaskbarVolumeCoordinator _coordinator;
@@ -162,9 +163,10 @@ namespace TaskbarVolumeControl
 
             _restartWatcher = new TaskbarRestartWatcher(() => _coordinator.NotifyTaskbarRecreated());
 
+            _appIcon = LoadEmbeddedAppIcon();
             _trayIcon = new NotifyIcon
             {
-                Icon = SystemIcons.Application,
+                Icon = _appIcon ?? SystemIcons.Application,
                 Text = "Taskbar Volume Control",
                 Visible = true,
                 ContextMenuStrip = CreateContextMenu()
@@ -342,6 +344,20 @@ namespace TaskbarVolumeControl
             }
         }
 
+        private static Icon? LoadEmbeddedAppIcon()
+        {
+            try
+            {
+                string? exePath = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exePath))
+                    return Icon.ExtractAssociatedIcon(exePath);
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -351,6 +367,7 @@ namespace TaskbarVolumeControl
                 _coordinator.Dispose();
                 _volumeOSD.Dispose();
                 _trayIcon.Dispose();
+                _appIcon?.Dispose();
             }
             base.Dispose(disposing);
         }
